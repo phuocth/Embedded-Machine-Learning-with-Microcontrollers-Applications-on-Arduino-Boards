@@ -1,6 +1,15 @@
 import numpy as np
 import serial
-import msvcrt
+import sys
+
+# Platform-specific keyboard input handling
+if sys.platform == 'win32':
+    import msvcrt
+else:
+    # For macOS/Linux, we'll use a non-blocking approach
+    import select
+    import tty
+    import termios
 
 # Data Type
 dType = {1: "TYPE_U8", 2:"TYPE_S8", 3:"TYPE_U16",
@@ -11,11 +20,25 @@ MCU_READS  = 82
 # Request Type
 rqType = { MCU_WRITES: "MCU Write", MCU_READS: "MCU Read"}
 
-# Global değişkenler
+# Global variables
 __serial = None
 requestType = 0
 dataType = 0
 byteLength = 0
+
+# Cross-platform keyboard check function
+def _check_exit_key():
+    """Check if ESC key is pressed (cross-platform)"""
+    if sys.platform == 'win32':
+        if msvcrt.kbhit() and msvcrt.getch() == chr(27).encode():
+            return True
+    else:
+        # On macOS/Linux, use select with stdin
+        if select.select([sys.stdin], [], [], 0)[0]:
+            char = sys.stdin.read(1)
+            if char == '\x1b':  # ESC key
+                return True
+    return False
 
 # Init Com Port
 def SERIAL_Init(port):
@@ -31,7 +54,7 @@ def SERIAL_PollForRequest():
     global dataType
     global byteLength
     while(1):
-        if msvcrt.kbhit() and msvcrt.getch() == chr(27).encode():
+        if _check_exit_key():
             print("Exit program!")
             exit(0)
         read_byte_1 = __serial.read(1)
@@ -44,9 +67,9 @@ def SERIAL_PollForRequest():
                 continue
 
             if np.frombuffer(read_byte_2, dtype= np.uint8) == 84:
-                requestType  = np.frombuffer(__serial.read(1), dtype= np.uint8)
-                dataType     = np.frombuffer(__serial.read(1), dtype= np.uint8)
-                byteLength   = np.frombuffer(__serial.read(4), dtype= np.uint32)
+                requestType  = np.frombuffer(__serial.read(1), dtype= np.uint8)[0]
+                dataType     = np.frombuffer(__serial.read(1), dtype= np.uint8)[0]
+                byteLength   = np.frombuffer(__serial.read(4), dtype= np.uint32)[0]
 
                 item_size = np.dtype(SERIAL_GetDType(dataType)).itemsize
                 dataSize = byteLength / item_size if item_size > 0 else 0
